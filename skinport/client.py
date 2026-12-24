@@ -33,13 +33,12 @@ import socketio
 from asyncache import cached
 from cachetools import TTLCache
 
-from .balance import Balance
+from .account import Balance, Transaction
 from .enums import AppID, Currency, Locale
 from .http import HTTPClient
 from .item import Item, ItemOutOfStock, ItemWithSales
 from .iterators import TransactionAsyncIterator
 from .skinport_msgpack_packet import SkinportMsgPackPacket
-from .transaction import Transaction
 
 __all__ = ("Client",)
 
