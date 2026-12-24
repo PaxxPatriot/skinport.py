@@ -33,6 +33,7 @@ import socketio
 from asyncache import cached
 from cachetools import TTLCache
 
+from .balance import Balance
 from .enums import AppID, Currency, Locale
 from .http import HTTPClient
 from .item import Item, ItemOutOfStock, ItemWithSales
@@ -381,6 +382,28 @@ class Client:
         for transaction in data["data"]:
             transactions.append(Transaction(data=transaction))
         return transactions
+
+    async def get_account_balance(self, *, currency: Currency = Currency.eur) -> Balance:
+        """*coroutine*
+        Returns a :class:`Balance`.
+
+        Parameters
+        ----------
+        currency: :class:`.Currency`
+            The currency of the amounts.
+            Defaults to ``EUR``.
+
+        Returns
+        -------
+        :class:`Balance`
+
+        Raises
+        ------
+        :exc:`AuthenticationError`
+        """
+        params = {"currency": currency.value}
+        data = await self.http.get_account_balance(params=params)
+        return Balance(data=data)
 
     async def fetch_all_account_transactions(self) -> TransactionAsyncIterator:
         """

@@ -163,3 +163,6 @@ class HTTPClient:
 
     async def get_account_transactions(self, **parameters: Any) -> Dict[str, Any]:
         return await self.request(Route("GET", "/account/transactions"), **parameters)
+
+    async def get_account_balance(self, **parameters: Any) -> Dict[str, Any]:
+        return await self.request(Route("GET", "/account/balance"), **parameters)

@@ -18,6 +18,7 @@ import logging
 from typing import NamedTuple
 
 from . import utils
+from .balance import *
 from .client import *
 from .color import *
 from .enums import *
