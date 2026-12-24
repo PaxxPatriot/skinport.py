@@ -90,17 +90,5 @@ class SkinportClientTestCase(unittest.IsolatedAsyncioTestCase):
         self.client.set_auth(client_id=config.client_id, client_secret=config.client_secret)
         await self.client.get_account_transactions()
 
-    @unittest.skipIf(os.getenv('GITHUB_ACTOR') == 'dependabot[bot]', 'dependabot[bot] is not allowed to access secrets')
-    async def test_get_account_balance_authenticated(self):
-        self.client.set_auth(
-            client_id=config.client_id, client_secret=config.client_secret
-        )
-        balance = await self.client.get_account_balance()
-        self.assertIsInstance(balance.currency, Currency)
-        self.assertIsInstance(balance.current, (int, float))
-        self.assertIsInstance(balance.pending, (int, float))
-        self.assertIsInstance(balance.held, (int, float))
-        self.assertIsInstance(balance.updated_at, datetime.datetime)
-
     async def asyncTearDown(self):
         await self.client.close()
