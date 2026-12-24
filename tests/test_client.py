@@ -4,10 +4,11 @@ import os
 import sys
 import unittest
 from typing import Optional
+from unittest.mock import AsyncMock
 
 import config
 import skinport
-from skinport import AuthenticationError, Currency
+from skinport import AuthenticationError, Balance, Currency
 
 
 class SkinportClientTestCase(unittest.IsolatedAsyncioTestCase):
@@ -39,6 +40,50 @@ class SkinportClientTestCase(unittest.IsolatedAsyncioTestCase):
     async def test_get_account_transactions(self):
         with self.assertRaises(AuthenticationError):
             await self.client.get_account_transactions()
+
+    async def test_get_account_balance(self):
+        with self.assertRaises(AuthenticationError):
+            await self.client.get_account_balance()
+
+    async def test_get_account_balance_returns_balance(self):
+        payload = {
+            "currency": "USD",
+            "current": 125.4,
+            "pending": 0,
+            "held": 38.12,
+            "updated_at": 1793760000,
+        }
+        self.client.http.get_account_balance = AsyncMock(return_value=payload)
+
+        balance = await self.client.get_account_balance(currency=Currency.usd)
+
+        self.client.http.get_account_balance.assert_awaited_once_with(
+            params={"currency": "USD"}
+        )
+        self.assertIsInstance(balance, Balance)
+        self.assertEqual(balance.currency, Currency.usd)
+        self.assertEqual(balance.current, 125.4)
+        self.assertEqual(balance.pending, 0)
+        self.assertEqual(balance.held, 38.12)
+        self.assertEqual(
+            balance.updated_at, datetime.datetime.fromtimestamp(1793760000)
+        )
+
+    async def test_get_account_balance_default_currency(self):
+        payload = {
+            "currency": "EUR",
+            "current": 125.4,
+            "pending": 0,
+            "held": 38.12,
+            "updated_at": 1793760000,
+        }
+        self.client.http.get_account_balance = AsyncMock(return_value=payload)
+
+        await self.client.get_account_balance()
+
+        self.client.http.get_account_balance.assert_awaited_once_with(
+            params={"currency": "EUR"}
+        )
 
     @unittest.skipIf(os.getenv('GITHUB_ACTOR') == 'dependabot[bot]', 'dependabot[bot] is not allowed to access secrets')
     async def test_get_account_inventory(self):

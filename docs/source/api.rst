@@ -39,6 +39,12 @@ Transaction
 .. autoclass:: Transaction
     :members:
 
+Balance
+--------
+
+.. autoclass:: Balance
+    :members:
+
 SaleFeed
 ---------
 

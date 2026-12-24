@@ -25,7 +25,7 @@ SOFTWARE.
 import asyncio
 from typing import Any, Callable, Coroutine, Dict, List, Optional
 
-from .transaction import Transaction
+from .account import Transaction
 
 
 class TransactionAsyncIterator:

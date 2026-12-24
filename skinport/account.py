@@ -28,9 +28,57 @@ from typing import Any, Dict, List, Optional
 from .enums import Currency, TransactionStatus, TransactionType
 
 __all__ = (
+    "Balance",
     "Transaction",
     "TransactionItem",
 )
+
+
+class Balance:
+    """Represents the balance of a seller account."""
+
+    __slots__ = (
+        "_currency",
+        "_current",
+        "_held",
+        "_pending",
+        "_updated_at",
+    )
+
+    def __init__(self, *, data: Dict[str, Any]) -> None:
+        self._currency: str = data.get("currency", Currency.eur.value)
+        self._current: float = data.get("current", 0.0)
+        self._pending: float = data.get("pending", 0.0)
+        self._held: float = data.get("held", 0.0)
+        self._updated_at: int = data.get("updated_at", 0)
+
+    def __repr__(self) -> str:
+        return f"Balance(data={{'currency': {self._currency!r}, 'current': {self._current!r}, 'pending': {self._pending!r}, 'held': {self._held!r}, 'updated_at': {self._updated_at!r}}})"
+
+    @property
+    def currency(self) -> Currency:
+        """:class:`Currency`: Returns the currency of the amounts."""
+        return Currency(self._currency)
+
+    @property
+    def current(self) -> float:
+        """:class:`float`: Returns the current balance."""
+        return self._current
+
+    @property
+    def pending(self) -> float:
+        """:class:`float`: Returns money of sales that the payment provider hasn't settled yet."""
+        return self._pending
+
+    @property
+    def held(self) -> float:
+        """:class:`float`: Returns the sale amounts of sold trade-protected items."""
+        return self._held
+
+    @property
+    def updated_at(self) -> datetime.datetime:
+        """:class:`datetime.datetime`: Returns the date and time the balance was updated last."""
+        return datetime.datetime.fromtimestamp(self._updated_at)
 
 
 class TransactionItem:
