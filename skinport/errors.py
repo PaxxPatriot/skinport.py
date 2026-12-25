@@ -33,6 +33,7 @@ __all__ = (
     "NotAcceptable",
     "NotFound",
     "ParamRequired",
+    "RateLimited",
     "SkinportException",
     "ValidationError",
 )
@@ -156,3 +157,20 @@ class InternalServerError(HTTPException):
     Subclass of :exc:`HTTPException`"""
 
     pass
+
+
+class RateLimited(HTTPException):
+    """Exception that's raised when status code 429 occurs and the request is still rate-limited after retrying.
+
+    Subclass of :exc:`HTTPException`
+
+    Attributes
+    ------------
+    retry_after: :class:`int`
+        The amount of seconds that the client should wait before retrying the request.
+    """
+
+    def __init__(self, response, message, retry_after: int):
+        self.retry_after = retry_after
+        super().__init__(response, message)
+        self.args = (f"Too many requests. Retry in {retry_after:.2f} seconds.",)

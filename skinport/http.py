@@ -40,6 +40,7 @@ from .errors import (
     InternalServerError,
     InvalidScope,
     NotFound,
+    RateLimited,
 )
 
 _log = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ class HTTPClient:
         session = self._ensure_session()
 
         async with self.ratelimit_lock:
-            for _ in range(2):
+            for tries in range(5):
                 async with session.request(method, url, auth=self.auth, ssl=ssl_context, **kwargs) as response:
                     _log.debug(f"{method} {url} with {kwargs} has returned {response.status}")
 
@@ -151,7 +152,9 @@ class HTTPClient:
                         raise NotFound(response, data)
                     if response.status == 429:
                         # We are getting rate-limited, read retry-after header and try again
-                        retry_after = int(headers.get("Retry-After", 60))
+                        retry_after = int(response.headers.get("Retry-After", 60))
+                        if tries == 4:
+                            raise RateLimited(response, data, retry_after)
                         _log.debug(f"{method} {url} is getting rate-limited, retry after {retry_after} seconds")
                         await asyncio.sleep(retry_after)
                         continue
