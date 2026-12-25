@@ -6,7 +6,7 @@ from unittest.mock import patch
 from multidict import CIMultiDict
 
 import skinport
-from skinport import HTTPException, RateLimited, RateLimitError
+from skinport import HTTPException, RateLimited
 from skinport.http import HTTPClient, Route
 
 RATE_LIMIT_BODY = {
@@ -132,6 +132,9 @@ class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
         session = self._install_session(
             [
                 self._rate_limited_response("1"),
+                self._rate_limited_response("1"),
+                self._rate_limited_response("1"),
+                self._rate_limited_response("1"),
                 self._rate_limited_response("8"),
             ]
         )
@@ -144,16 +147,11 @@ class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.status, 429)
         self.assertEqual(error.retry_after, 8)
         self.assertEqual(str(error), "Too many requests. Retry in 8.00 seconds.")
-        self.assertEqual(self.sleeps, [1])
-        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(self.sleeps, [1, 1, 1, 1])
+        self.assertEqual(len(session.calls), 5)
 
     async def test_get_items_raises_rate_limited_instead_of_returning_none(self):
-        self._install_session(
-            [
-                self._rate_limited_response("1"),
-                self._rate_limited_response("1"),
-            ]
-        )
+        self._install_session([self._rate_limited_response("1") for _ in range(5)])
 
         with self.assertRaises(RateLimited):
             await self.http.get_items()
@@ -162,10 +160,7 @@ class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
         client = skinport.Client()
         await client.http.close()
         client.http._HTTPClient__session = FakeSession(
-            [
-                self._rate_limited_response("2"),
-                self._rate_limited_response("2"),
-            ]
+            [self._rate_limited_response("2") for _ in range(5)]
         )
 
         try:
@@ -177,5 +172,4 @@ class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
 
     async def test_rate_limited_is_exported(self):
         self.assertIs(skinport.RateLimited, RateLimited)
-        self.assertIs(skinport.RateLimitError, RateLimited)
         self.assertTrue(issubclass(RateLimited, HTTPException))

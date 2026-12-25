@@ -129,7 +129,7 @@ class HTTPClient:
         session = self._ensure_session()
 
         async with self.ratelimit_lock:
-            for tries in range(2):
+            for tries in range(5):
                 async with session.request(method, url, auth=self.auth, ssl=ssl_context, **kwargs) as response:
                     _log.debug(f"{method} {url} with {kwargs} has returned {response.status}")
 
