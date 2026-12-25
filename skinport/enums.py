@@ -113,6 +113,8 @@ class TransactionStatus(StrEnum):
     initiate = "initiate"
     canceled = "canceled"
     complete = "complete"
+    pending = "pending"
+    refunding = "refunding"
 
     def __str__(self):
         return self.value
@@ -122,6 +124,8 @@ class TransactionType(StrEnum):
     purchase = "purchase"
     credit = "credit"
     withdraw = "withdraw"
+    refund = "refund"
+    reversal = "reversal"
 
     def __str__(self):
         return self.value
