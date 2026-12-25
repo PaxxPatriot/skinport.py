@@ -25,12 +25,9 @@ SOFTWARE.
 import asyncio
 import json
 import logging
-import math
 import ssl
 import sys
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Union
+from typing import Any, Dict, Iterable, List, Optional, Union
 
 import aiohttp
 
@@ -47,75 +44,6 @@ from .errors import (
 )
 
 _log = logging.getLogger(__name__)
-
-DEFAULT_RETRY_AFTER = 60.0
-MAX_REQUEST_ATTEMPTS = 2
-
-
-def parse_retry_after(
-    headers: Optional[Mapping[str, Any]],
-    *,
-    default: float = DEFAULT_RETRY_AFTER,
-    now: Optional[datetime] = None,
-) -> float:
-    """Return the delay in seconds from a ``Retry-After`` header.
-
-    Accepts delay-seconds and HTTP-date values. Missing or invalid values fall
-    back to ``default``.
-    """
-    if not headers:
-        return default
-
-    raw = headers.get("Retry-After")
-    if raw is None:
-        raw = headers.get("retry-after")
-    if raw is None:
-        return default
-
-    value = str(raw).strip()
-    if not value:
-        return default
-
-    try:
-        seconds = float(value)
-    except ValueError:
-        seconds = None
-    else:
-        if not math.isfinite(seconds) or seconds < 0:
-            return default
-        return seconds
-
-    try:
-        retry_at = parsedate_to_datetime(value)
-    except (TypeError, ValueError, IndexError, OverflowError):
-        return default
-
-    if retry_at.tzinfo is None:
-        retry_at = retry_at.replace(tzinfo=timezone.utc)
-
-    current = now if now is not None else datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-
-    return max(0.0, (retry_at - current).total_seconds())
-
-
-def get_retry_after(response: aiohttp.ClientResponse, data: Any) -> float:
-    """Return how long to wait after a 429.
-
-    Prefer a JSON ``retry_after`` value when the API provides one, matching
-    discord.py. Otherwise use the ``Retry-After`` response header.
-    """
-    if isinstance(data, dict) and "retry_after" in data:
-        try:
-            seconds = float(data["retry_after"])
-        except (TypeError, ValueError):
-            seconds = None
-        else:
-            if math.isfinite(seconds) and seconds >= 0:
-                return seconds
-
-    return parse_retry_after(response.headers)
 
 
 async def json_or_text(response: aiohttp.ClientResponse) -> Union[Dict[str, Any], str]:
@@ -196,7 +124,7 @@ class HTTPClient:
         ssl_context.maximum_version = ssl.TLSVersion.TLSv1_3
 
         async with self.ratelimit_lock:
-            for attempt in range(MAX_REQUEST_ATTEMPTS):
+            for tries in range(2):
                 async with self.__session.request(method, url, auth=self.auth, ssl=ssl_context, **kwargs) as response:
                     _log.debug(f"{method} {url} with {kwargs} has returned {response.status}")
 
@@ -218,22 +146,12 @@ class HTTPClient:
                     if response.status == 404:
                         raise NotFound(response, data)
                     if response.status == 429:
-                        retry_after = get_retry_after(response, data)
-                        if attempt + 1 >= MAX_REQUEST_ATTEMPTS:
-                            _log.warning(
-                                "We are being rate limited. %s %s responded with 429. Retries exhausted, erroring instead.",
-                                method,
-                                url,
-                            )
+                        # We are getting rate-limited, read retry-after header and try again
+                        retry_after = int(response.headers.get("Retry-After", 60))
+                        if tries == 1:
                             raise RateLimited(response, data, retry_after)
-                        _log.warning(
-                            "We are being rate limited. %s %s responded with 429. Retrying in %.2f seconds.",
-                            method,
-                            url,
-                            retry_after,
-                        )
+                        _log.debug(f"{method} {url} is getting rate-limited, retry after {retry_after} seconds")
                         await asyncio.sleep(retry_after)
-                        _log.debug("Done sleeping for the rate limit. Retrying...")
                         continue
                     raise HTTPException(response, data)
 

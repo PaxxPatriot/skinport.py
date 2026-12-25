@@ -167,11 +167,11 @@ class RateLimited(HTTPException):
 
     Attributes
     ------------
-    retry_after: :class:`float`
+    retry_after: :class:`int`
         The amount of seconds that the client should wait before retrying the request.
     """
 
-    def __init__(self, response, message, retry_after: float):
+    def __init__(self, response, message, retry_after: int):
         self.retry_after = retry_after
         super().__init__(response, message)
         self.args = (f"Too many requests. Retry in {retry_after:.2f} seconds.",)
