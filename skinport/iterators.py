@@ -73,7 +73,7 @@ class TransactionAsyncIterator:
         data: Dict[str, Any] = await self.getter(params=self.kwargs)
         transactions: List[Dict[str, Any]] = data.get("data", [])
 
-        for t in reversed(transactions):
+        for t in transactions:
             self.transactions.put_nowait(Transaction(data=t))
         self.previous_token = data["pagination"].get("page")
         self.next_token = data["pagination"].get("page") + 1
