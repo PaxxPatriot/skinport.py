@@ -26,7 +26,7 @@ import asyncio
 import logging
 import ssl
 from collections.abc import Callable
-from typing import Any, Coroutine, List
+from typing import Any, Coroutine, Dict, List, Optional, Set
 
 import aiohttp
 import socketio
@@ -51,7 +51,8 @@ class Client:
         self.http: HTTPClient = HTTPClient()
         self._connected = False
         self.ws = None
-        self.listeners = dict()
+        self.listeners: Dict[str, List[Callable[..., Coroutine[Any, Any, Any]]]] = {}
+        self._listener_tasks: Set[asyncio.Task[Any]] = set()
         self.sale_feeds = list()
 
     def set_auth(self, *, client_id: str, client_secret: str):
@@ -108,8 +109,12 @@ class Client:
         _log.debug(f"Received event {event} with data: {data}")
 
     def listen(self, name: str = None) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Callable[..., Coroutine[Any, Any, Any]]]:
-        """A decorator that registers an event listener.
-        The events must be a coroutine, if not, :exc:`TypeError` is raised.
+        """A decorator that registers another function as an event listener.
+        This allows you to listen to the same event from multiple places.
+
+        The functions being listened to must be a coroutine, if not,
+        :exc:`TypeError` is raised. If ``name`` is not given, it defaults
+        to the function's name.
 
         Example
         ---------
@@ -117,7 +122,13 @@ class Client:
 
            @client.listen("saleFeed")
            async def on_sale_feed(data):
-               print(data)
+               print("one")
+
+           # in some other file...
+
+           @client.listen("saleFeed")
+           async def sale_feed_logger(data):
+               print("two")
 
         Raises
         --------
@@ -126,19 +137,112 @@ class Client:
         """
 
         def decorator(func):
-            if not asyncio.iscoroutinefunction(func):
-                raise TypeError("event listener registered must be a coroutine function")
-
-            if name is None:
-                raise ValueError("name can't be None")
-
-            # Save the listeners to add them during connect
-            self.listeners[name] = func
-
-            _log.debug("%s has successfully been registered as an event", func.__name__)
+            self.add_listener(func, name)
             return func
 
         return decorator
+
+    def add_listener(
+        self,
+        func: Callable[..., Coroutine[Any, Any, Any]],
+        name: Optional[str] = None,
+    ) -> None:
+        """The non-decorator alternative to :meth:`listen`.
+
+        Parameters
+        ----------
+        func: coroutine
+            The function to call.
+        name: Optional[:class:`str`]
+            The name of the event to listen for.
+            Defaults to ``func.__name__``.
+        """
+        if name is None:
+            name = func.__name__
+
+        if not asyncio.iscoroutinefunction(func):
+            raise TypeError("event listener registered must be a coroutine function")
+
+        is_new_event = name not in self.listeners
+        self.listeners.setdefault(name, []).append(func)
+        _log.debug("%s has successfully been registered as an event", func.__name__)
+
+        # Attach immediately when the websocket already exists so listeners
+        # registered after connect still receive events, matching discord.py.
+        if is_new_event and self.ws is not None:
+            self.ws.on(name, self._event_dispatcher(name))
+
+    def remove_listener(
+        self,
+        func: Callable[..., Coroutine[Any, Any, Any]],
+        name: Optional[str] = None,
+    ) -> None:
+        """Removes a listener from the pool of listeners.
+
+        Parameters
+        ----------
+        func: coroutine
+            The function that was used as a listener to remove.
+        name: Optional[:class:`str`]
+            The name of the event we want to remove.
+            Defaults to ``func.__name__``.
+        """
+        if name is None:
+            name = func.__name__
+
+        if name in self.listeners:
+            try:
+                self.listeners[name].remove(func)
+            except ValueError:
+                pass
+
+    async def on_error(self, event_name: str, *args: Any, **kwargs: Any) -> None:
+        """*coroutine*
+        The default error handler for event listeners.
+
+        By default this logs the exception and ignores it so other listeners
+        for the same event can still run.
+        """
+        _log.exception("Ignoring exception in %s", event_name)
+
+    async def _run_listener(
+        self,
+        listener: Callable[..., Coroutine[Any, Any, Any]],
+        event_name: str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
+        try:
+            await listener(*args, **kwargs)
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            try:
+                await self.on_error(event_name, *args, **kwargs)
+            except asyncio.CancelledError:
+                pass
+
+    def _schedule_listener(
+        self,
+        listener: Callable[..., Coroutine[Any, Any, Any]],
+        event_name: str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> asyncio.Task[Any]:
+        task = asyncio.create_task(
+            self._run_listener(listener, event_name, *args, **kwargs),
+            name=f"skinport.py: {event_name}",
+        )
+        self._listener_tasks.add(task)
+        task.add_done_callback(self._listener_tasks.discard)
+        return task
+
+    def _event_dispatcher(self, name: str) -> Callable[..., Coroutine[Any, Any, Any]]:
+        async def dispatcher(*args: Any, **kwargs: Any) -> None:
+            for listener in tuple(self.listeners.get(name, ())):
+                self._schedule_listener(listener, name, *args, **kwargs)
+
+        return dispatcher
 
     async def connect(
         self,
@@ -177,8 +281,8 @@ class Client:
         )
 
         # Attach the listeners
-        for name, func in self.listeners.items():
-            self.ws.on(name, func)
+        for name in self.listeners:
+            self.ws.on(name, self._event_dispatcher(name))
 
         if self._connected:
             _log.info("Client is already connected. Closing the existing connection.")
