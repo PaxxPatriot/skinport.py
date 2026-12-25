@@ -73,13 +73,9 @@ class HTTPClient:
         proxy: Optional[str] = None,
         proxy_auth: Optional[aiohttp.BasicAuth] = None,
     ) -> None:
-        # Checks if the skinport.Client was initialized before or after the event loop started
-        # If it was not initialized, you have to call start_session()
-        try:
-            asyncio.get_running_loop()
-            self.__session = aiohttp.ClientSession()
-        except RuntimeError:
-            self.__session = None
+        # Session is created lazily inside a running event loop so Client()
+        # can be instantiated before asyncio.run(...) or client.run().
+        self.__session: Optional[aiohttp.ClientSession] = None
         self.auth = None
         self.proxy: Optional[str] = proxy
         self.proxy_auth: Optional[aiohttp.BasicAuth] = proxy_auth
@@ -91,12 +87,19 @@ class HTTPClient:
     def set_auth(self, client_id: str, client_secret: str) -> None:
         self.auth = aiohttp.BasicAuth(login=client_id, password=client_secret)
 
-    async def close(self) -> None:
-        if self.__session:
-            await self.__session.close()
+    def _ensure_session(self) -> aiohttp.ClientSession:
+        if self.__session is None or self.__session.closed:
+            self.__session = aiohttp.ClientSession()
+        return self.__session
 
-    async def start_session(self):
-        self.__session = aiohttp.ClientSession()
+    async def close(self) -> None:
+        session = self.__session
+        self.__session = None
+        if session is not None and not session.closed:
+            await session.close()
+
+    async def start_session(self) -> None:
+        self._ensure_session()
 
     async def request(
         self,
@@ -123,9 +126,11 @@ class HTTPClient:
         ssl_context.minimum_version = ssl.TLSVersion.TLSv1_3
         ssl_context.maximum_version = ssl.TLSVersion.TLSv1_3
 
+        session = self._ensure_session()
+
         async with self.ratelimit_lock:
             for tries in range(2):
-                async with self.__session.request(method, url, auth=self.auth, ssl=ssl_context, **kwargs) as response:
+                async with session.request(method, url, auth=self.auth, ssl=ssl_context, **kwargs) as response:
                     _log.debug(f"{method} {url} with {kwargs} has returned {response.status}")
 
                     data = await json_or_text(response)

@@ -53,6 +53,7 @@ class FakeSession:
     def __init__(self, responses: List[FakeResponse]) -> None:
         self.responses = list(responses)
         self.calls: List[Dict[str, Any]] = []
+        self.closed = False
 
     def request(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
         self.calls.append({"method": method, "url": url, **kwargs})
@@ -61,13 +62,12 @@ class FakeSession:
         return self.responses.pop(0)
 
     async def close(self) -> None:
-        return None
+        self.closed = True
 
 
 class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.http = HTTPClient()
-        await self.http.close()
         self.sleeps: List[float] = []
 
         async def fake_sleep(seconds: float) -> None:

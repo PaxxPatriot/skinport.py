@@ -163,7 +163,7 @@ class Client:
             Whether or not to show only tradable items.
             Defaults to ``en``.
         """
-        # Only create the aiohttp.ClientSession when the asyncio loop is already running
+        # Create the aiohttp.ClientSession now that the event loop is running
         await self.http.start_session()
 
         # Pinning to TLS v1.3 (thanks CloudFlare)
@@ -243,12 +243,17 @@ class Client:
         # Always close the underlying session of the HTTPClient
         await self.http.close()
 
-        if not self._connected:
+        ws = self.ws
+        was_connected = self._connected
+        self._connected = False
+
+        if not was_connected or ws is None:
             return
 
-        self._connected = False
-        if self.ws.eio.http is not None:
-            await self.ws.eio.http.close()
+        eio = getattr(ws, "eio", None)
+        http_session = getattr(eio, "http", None) if eio is not None else None
+        if http_session is not None and not getattr(http_session, "closed", False):
+            await http_session.close()
 
     @cached(cache=TTLCache(maxsize=128, ttl=300))
     async def get_items(

@@ -187,6 +187,46 @@ All enumerations are subclasses of :class:`enum.Enum`.
             
         Private sale.
 
+.. class:: TransactionType
+
+    Specifies the type of an account transaction.
+
+    .. attribute:: purchase
+
+        An order you paid.
+    .. attribute:: credit
+
+        An item you sold.
+    .. attribute:: withdraw
+
+        A payout to your bank account.
+    .. attribute:: refund
+
+        The price of a sold item refunded to you.
+    .. attribute:: reversal
+
+        The credit of a sale that was refunded to the buyer.
+
+.. class:: TransactionStatus
+
+    Specifies the status of an account transaction.
+
+    .. attribute:: initiate
+
+        The transaction has been initiated.
+    .. attribute:: canceled
+
+        The transaction was canceled.
+    .. attribute:: complete
+
+        The transaction is complete.
+    .. attribute:: pending
+
+        A refund is waiting to be approved.
+    .. attribute:: refunding
+
+        A refund is being processed by the payment provider.
+
 Exceptions
 ------------
 
