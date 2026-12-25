@@ -8,8 +8,8 @@ from unittest.mock import patch
 from multidict import CIMultiDict
 
 import skinport
-from skinport import HTTPException, RateLimitError
-from skinport.http import DEFAULT_RETRY_AFTER, HTTPClient, Route, parse_retry_after
+from skinport import HTTPException, RateLimited, RateLimitError
+from skinport.http import DEFAULT_RETRY_AFTER, HTTPClient, Route, get_retry_after, parse_retry_after
 
 RATE_LIMIT_BODY = {
     "errors": [
@@ -101,6 +101,16 @@ class ParseRetryAfterTestCase(unittest.TestCase):
     def test_header_lookup_is_case_insensitive_for_multidict(self):
         headers = CIMultiDict({"retry-after": "7"})
         self.assertEqual(parse_retry_after(headers), 7.0)
+
+
+class GetRetryAfterTestCase(unittest.TestCase):
+    def test_json_retry_after_is_preferred(self):
+        response = FakeResponse(429, headers={"Retry-After": "9"}, body={"retry_after": 1.25})
+        self.assertEqual(get_retry_after(response, {"retry_after": 1.25}), 1.25)
+
+    def test_invalid_json_retry_after_falls_back_to_header(self):
+        response = FakeResponse(429, headers={"Retry-After": "4"}, body={"retry_after": "soon"})
+        self.assertEqual(get_retry_after(response, {"retry_after": "soon"}), 4.0)
 
 
 class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
@@ -202,14 +212,14 @@ class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-        with self.assertRaises(RateLimitError) as ctx:
+        with self.assertRaises(RateLimited) as ctx:
             await self.http.request(Route("GET", "/items"))
 
         error = ctx.exception
         self.assertIsInstance(error, HTTPException)
         self.assertEqual(error.status, 429)
         self.assertEqual(error.retry_after, 8.0)
-        self.assertIn("rate limited", error.text.lower())
+        self.assertEqual(str(error), "Too many requests. Retry in 8.00 seconds.")
         self.assertEqual(self.sleeps, [1.0])
         self.assertEqual(len(session.calls), 2)
 
@@ -221,7 +231,7 @@ class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-        with self.assertRaises(RateLimitError):
+        with self.assertRaises(RateLimited):
             await self.http.get_items()
 
     async def test_client_get_items_raises_rate_limit_error(self):
@@ -235,12 +245,30 @@ class RateLimitHandlingTestCase(unittest.IsolatedAsyncioTestCase):
         )
 
         try:
-            with self.assertRaises(RateLimitError) as ctx:
+            with self.assertRaises(RateLimited) as ctx:
                 await client.get_items()
             self.assertEqual(ctx.exception.retry_after, 2.0)
         finally:
             await client.close()
 
-    async def test_rate_limit_error_is_exported(self):
-        self.assertIs(skinport.RateLimitError, RateLimitError)
-        self.assertTrue(issubclass(RateLimitError, HTTPException))
+    async def test_json_retry_after_is_used_for_sleep(self):
+        self._install_session(
+            [
+                FakeResponse(
+                    429,
+                    headers={"content-type": "application/json", "Retry-After": "9"},
+                    body={"retry_after": 1.5, **RATE_LIMIT_BODY},
+                    reason="Too Many Requests",
+                ),
+                FakeResponse(200, headers={"content-type": "application/json"}, body=[]),
+            ]
+        )
+
+        await self.http.request(Route("GET", "/items"))
+
+        self.assertEqual(self.sleeps, [1.5])
+
+    async def test_rate_limited_is_exported(self):
+        self.assertIs(skinport.RateLimited, RateLimited)
+        self.assertIs(skinport.RateLimitError, RateLimited)
+        self.assertTrue(issubclass(RateLimited, HTTPException))

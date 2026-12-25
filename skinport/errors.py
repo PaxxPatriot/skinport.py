@@ -33,6 +33,7 @@ __all__ = (
     "NotAcceptable",
     "NotFound",
     "ParamRequired",
+    "RateLimited",
     "RateLimitError",
     "SkinportException",
     "ValidationError",
@@ -159,7 +160,7 @@ class InternalServerError(HTTPException):
     pass
 
 
-class RateLimitError(HTTPException):
+class RateLimited(HTTPException):
     """Exception that's raised when status code 429 occurs and the request is still rate-limited after retrying.
 
     Subclass of :exc:`HTTPException`
@@ -167,9 +168,13 @@ class RateLimitError(HTTPException):
     Attributes
     ------------
     retry_after: :class:`float`
-        Seconds to wait before retrying the request, taken from the ``Retry-After`` response header.
+        The amount of seconds that the client should wait before retrying the request.
     """
 
     def __init__(self, response, message, retry_after: float):
         self.retry_after = retry_after
         super().__init__(response, message)
+        self.args = (f"Too many requests. Retry in {retry_after:.2f} seconds.",)
+
+
+RateLimitError = RateLimited

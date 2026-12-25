@@ -43,7 +43,7 @@ from .errors import (
     InternalServerError,
     InvalidScope,
     NotFound,
-    RateLimitError,
+    RateLimited,
 )
 
 _log = logging.getLogger(__name__)
@@ -98,6 +98,24 @@ def parse_retry_after(
         current = current.replace(tzinfo=timezone.utc)
 
     return max(0.0, (retry_at - current).total_seconds())
+
+
+def get_retry_after(response: aiohttp.ClientResponse, data: Any) -> float:
+    """Return how long to wait after a 429.
+
+    Prefer a JSON ``retry_after`` value when the API provides one, matching
+    discord.py. Otherwise use the ``Retry-After`` response header.
+    """
+    if isinstance(data, dict) and "retry_after" in data:
+        try:
+            seconds = float(data["retry_after"])
+        except (TypeError, ValueError):
+            seconds = None
+        else:
+            if math.isfinite(seconds) and seconds >= 0:
+                return seconds
+
+    return parse_retry_after(response.headers)
 
 
 async def json_or_text(response: aiohttp.ClientResponse) -> Union[Dict[str, Any], str]:
@@ -200,12 +218,22 @@ class HTTPClient:
                     if response.status == 404:
                         raise NotFound(response, data)
                     if response.status == 429:
-                        # Rate-limited: honor Retry-After from the response, then retry once.
-                        retry_after = parse_retry_after(response.headers)
+                        retry_after = get_retry_after(response, data)
                         if attempt + 1 >= MAX_REQUEST_ATTEMPTS:
-                            raise RateLimitError(response, data, retry_after)
-                        _log.debug(f"{method} {url} is getting rate-limited, retry after {retry_after} seconds")
+                            _log.warning(
+                                "We are being rate limited. %s %s responded with 429. Retries exhausted, erroring instead.",
+                                method,
+                                url,
+                            )
+                            raise RateLimited(response, data, retry_after)
+                        _log.warning(
+                            "We are being rate limited. %s %s responded with 429. Retrying in %.2f seconds.",
+                            method,
+                            url,
+                            retry_after,
+                        )
                         await asyncio.sleep(retry_after)
+                        _log.debug("Done sleeping for the rate limit. Retrying...")
                         continue
                     raise HTTPException(response, data)
 

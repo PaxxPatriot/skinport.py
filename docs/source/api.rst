@@ -213,5 +213,5 @@ The following exceptions are thrown by the library.
 
 .. autoexception:: InternalServerError
 
-.. autoexception:: RateLimitError
+.. autoexception:: RateLimited
     :members:
