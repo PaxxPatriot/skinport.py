@@ -26,7 +26,7 @@ import asyncio
 import logging
 import ssl
 from collections.abc import Callable
-from typing import Any, Coroutine, List
+from typing import Any, Coroutine, Dict, List
 
 import aiohttp
 import socketio
@@ -51,7 +51,7 @@ class Client:
         self.http: HTTPClient = HTTPClient()
         self._connected = False
         self.ws = None
-        self.listeners = dict()
+        self.listeners: Dict[str, List[Callable[..., Coroutine[Any, Any, Any]]]] = {}
         self.sale_feeds = list()
 
     def set_auth(self, *, client_id: str, client_secret: str):
@@ -110,6 +110,7 @@ class Client:
     def listen(self, name: str = None) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Callable[..., Coroutine[Any, Any, Any]]]:
         """A decorator that registers an event listener.
         The events must be a coroutine, if not, :exc:`TypeError` is raised.
+        Multiple listeners can be registered for the same event name.
 
         Example
         ---------
@@ -133,12 +134,19 @@ class Client:
                 raise ValueError("name can't be None")
 
             # Save the listeners to add them during connect
-            self.listeners[name] = func
+            self.listeners.setdefault(name, []).append(func)
 
             _log.debug("%s has successfully been registered as an event", func.__name__)
             return func
 
         return decorator
+
+    def _event_dispatcher(self, name: str) -> Callable[..., Coroutine[Any, Any, Any]]:
+        async def dispatcher(*args: Any, **kwargs: Any) -> None:
+            for listener in tuple(self.listeners.get(name, ())):
+                await listener(*args, **kwargs)
+
+        return dispatcher
 
     async def connect(
         self,
@@ -177,8 +185,8 @@ class Client:
         )
 
         # Attach the listeners
-        for name, func in self.listeners.items():
-            self.ws.on(name, func)
+        for name in self.listeners:
+            self.ws.on(name, self._event_dispatcher(name))
 
         if self._connected:
             _log.info("Client is already connected. Closing the existing connection.")
