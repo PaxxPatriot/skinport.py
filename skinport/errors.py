@@ -34,7 +34,6 @@ __all__ = (
     "NotFound",
     "ParamRequired",
     "RateLimited",
-    "RateLimitError",
     "SkinportException",
     "ValidationError",
 )
@@ -175,6 +174,3 @@ class RateLimited(HTTPException):
         self.retry_after = retry_after
         super().__init__(response, message)
         self.args = (f"Too many requests. Retry in {retry_after:.2f} seconds.",)
-
-
-RateLimitError = RateLimited

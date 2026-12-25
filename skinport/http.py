@@ -153,7 +153,7 @@ class HTTPClient:
                     if response.status == 429:
                         # We are getting rate-limited, read retry-after header and try again
                         retry_after = int(response.headers.get("Retry-After", 60))
-                        if tries == 1:
+                        if tries == 4:
                             raise RateLimited(response, data, retry_after)
                         _log.debug(f"{method} {url} is getting rate-limited, retry after {retry_after} seconds")
                         await asyncio.sleep(retry_after)
