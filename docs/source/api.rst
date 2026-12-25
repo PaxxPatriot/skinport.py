@@ -212,3 +212,6 @@ The following exceptions are thrown by the library.
 .. autoexception:: InvalidScope
 
 .. autoexception:: InternalServerError
+
+.. autoexception:: RateLimitError
+    :members:

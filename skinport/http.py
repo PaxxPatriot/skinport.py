@@ -25,9 +25,12 @@ SOFTWARE.
 import asyncio
 import json
 import logging
+import math
 import ssl
 import sys
-from typing import Any, Dict, Iterable, List, Optional, Union
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Union
 
 import aiohttp
 
@@ -40,9 +43,61 @@ from .errors import (
     InternalServerError,
     InvalidScope,
     NotFound,
+    RateLimitError,
 )
 
 _log = logging.getLogger(__name__)
+
+DEFAULT_RETRY_AFTER = 60.0
+MAX_REQUEST_ATTEMPTS = 2
+
+
+def parse_retry_after(
+    headers: Optional[Mapping[str, Any]],
+    *,
+    default: float = DEFAULT_RETRY_AFTER,
+    now: Optional[datetime] = None,
+) -> float:
+    """Return the delay in seconds from a ``Retry-After`` header.
+
+    Accepts delay-seconds and HTTP-date values. Missing or invalid values fall
+    back to ``default``.
+    """
+    if not headers:
+        return default
+
+    raw = headers.get("Retry-After")
+    if raw is None:
+        raw = headers.get("retry-after")
+    if raw is None:
+        return default
+
+    value = str(raw).strip()
+    if not value:
+        return default
+
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = None
+    else:
+        if not math.isfinite(seconds) or seconds < 0:
+            return default
+        return seconds
+
+    try:
+        retry_at = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return default
+
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=timezone.utc)
+
+    current = now if now is not None else datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+
+    return max(0.0, (retry_at - current).total_seconds())
 
 
 async def json_or_text(response: aiohttp.ClientResponse) -> Union[Dict[str, Any], str]:
@@ -123,7 +178,7 @@ class HTTPClient:
         ssl_context.maximum_version = ssl.TLSVersion.TLSv1_3
 
         async with self.ratelimit_lock:
-            for _ in range(2):
+            for attempt in range(MAX_REQUEST_ATTEMPTS):
                 async with self.__session.request(method, url, auth=self.auth, ssl=ssl_context, **kwargs) as response:
                     _log.debug(f"{method} {url} with {kwargs} has returned {response.status}")
 
@@ -145,8 +200,10 @@ class HTTPClient:
                     if response.status == 404:
                         raise NotFound(response, data)
                     if response.status == 429:
-                        # We are getting rate-limited, read retry-after header and try again
-                        retry_after = int(headers.get("Retry-After", 60))
+                        # Rate-limited: honor Retry-After from the response, then retry once.
+                        retry_after = parse_retry_after(response.headers)
+                        if attempt + 1 >= MAX_REQUEST_ATTEMPTS:
+                            raise RateLimitError(response, data, retry_after)
                         _log.debug(f"{method} {url} is getting rate-limited, retry after {retry_after} seconds")
                         await asyncio.sleep(retry_after)
                         continue
